@@ -2,20 +2,19 @@ import { create } from "zustand";
 import { CONSOLE_BY_ID, type ConsoleId } from "./emulators";
 import { bridge } from "./ipc";
 
-export interface Game {
+interface GameMeta {
+  lastPlayed?: number;
+  playCount?: number;
+  favorite?: boolean;
+}
+
+export interface Game extends GameMeta {
   id: string;
   console: ConsoleId;
   title: string;
   path: string;
   size?: number;
   cover?: string;
-  lastPlayed?: number;
-  playCount?: number;
-}
-
-interface GameMeta {
-  lastPlayed?: number;
-  playCount?: number;
 }
 
 interface UIState {
@@ -24,49 +23,69 @@ interface UIState {
   search: string;
   setSearch: (s: string) => void;
   games: Game[];
-  setGames: (g: Game[]) => void;
-  addGames: (g: Game[]) => void;
+  meta: Record<string, GameMeta>;
+  scanFolder: (c: ConsoleId, dir: string) => Promise<void>;
+  toggleFavorite: (id: string) => void;
   romDirs: Record<ConsoleId, string | undefined>;
-  setRomDir: (c: ConsoleId, dir: string) => void;
   hydrate: () => Promise<void>;
-  markPlayed: (id: string) => void;
+  launch: (game: Game) => Promise<void>;
+  launching: string | null;
+  message: string | null;
+  dismissMessage: () => void;
   controllerConnected: boolean;
   setControllerConnected: (b: boolean) => void;
-  view: "library" | "console" | "settings" | "recent";
-  setView: (v: "library" | "console" | "settings" | "recent") => void;
+  view: "library" | "games" | "settings" | "recent";
+  setView: (v: "library" | "games" | "settings" | "recent") => void;
 }
 
-// Persist ROM directories and per-game metadata to disk via the main process
-// (console-mini.json). Fire-and-forget: a failed write must never block the
-// UI state update.
-async function persistConfig(romDirs: Record<ConsoleId, string | undefined>, games: Game[]) {
-  const meta: Record<string, GameMeta> = {};
-  for (const g of games) {
-    if (g.lastPlayed != null || g.playCount != null) {
-      meta[g.id] = { lastPlayed: g.lastPlayed, playCount: g.playCount };
-    }
-  }
-  try {
-    await bridge.saveConfig({ romDirs, meta });
-  } catch (e) {
-    console.error("saveConfig failed", e);
-  }
+let saving = Promise.resolve();
+
+function persist() {
+  const { romDirs, meta } = useStore.getState();
+  saving = saving.then(() => bridge.saveConfig({ romDirs, meta })).catch((error) => {
+    console.error("saveConfig failed", error);
+    useStore.setState({ message: "Could not save your library. Check disk space and folder permissions." });
+  });
+}
+
+function updateMeta(id: string, change: GameMeta) {
+  useStore.setState((state) => ({
+    games: state.games.map((game) => game.id === id ? { ...game, ...change } : game),
+    meta: { ...state.meta, [id]: { ...state.meta[id], ...change } },
+  }));
+  persist();
+}
+
+function indexGames(consoleId: ConsoleId, files: Awaited<ReturnType<typeof bridge.scanRoms>>, meta: UIState["meta"]) {
+  return files.map((file) => ({
+    ...file,
+    console: consoleId,
+    lastPlayed: meta[file.id]?.lastPlayed,
+    playCount: meta[file.id]?.playCount,
+    favorite: meta[file.id]?.favorite === true,
+  }));
 }
 
 export const useStore = create<UIState>((set, get) => ({
   selectedConsole: "all",
-  setSelectedConsole: (c) => set({ selectedConsole: c }),
+  setSelectedConsole: (c) => set({ selectedConsole: c, search: "" }),
   search: "",
   setSearch: (s) => set({ search: s }),
   games: [],
-  setGames: (games) => set({ games }),
-  addGames: (g) => set((s) => ({ games: [...s.games, ...g] })),
-  romDirs: {} as Record<ConsoleId, string | undefined>,
-  setRomDir: (c, dir) => {
-    const romDirs = { ...get().romDirs, [c]: dir };
-    set({ romDirs });
-    void persistConfig(romDirs, get().games);
+  meta: {},
+  romDirs: {} as UIState["romDirs"],
+  scanFolder: async (consoleId, dir) => {
+    const files = await bridge.scanRoms(consoleId, dir);
+    set((state) => ({
+      romDirs: { ...state.romDirs, [consoleId]: dir },
+      games: [
+        ...state.games.filter((game) => game.console !== consoleId),
+        ...indexGames(consoleId, files, state.meta),
+      ],
+    }));
+    persist();
   },
+  toggleFavorite: (id) => updateMeta(id, { favorite: !get().meta[id]?.favorite }),
   hydrate: async () => {
     let cfg: Record<string, unknown> = {};
     try {
@@ -78,51 +97,46 @@ export const useStore = create<UIState>((set, get) => ({
     // Only keep entries for known consoles - a hand-edited or corrupted config
     // could carry bogus IDs that would crash scanRoms in the main process.
     const dirs = Object.entries(saved).filter(
-      ([id, dir]) => !!dir && id in CONSOLE_BY_ID
+      ([id, dir]) => typeof dir === "string" && dir.length > 0 && Object.hasOwn(CONSOLE_BY_ID, id)
     ) as [ConsoleId, string][];
     const romDirs = Object.fromEntries(dirs) as Record<ConsoleId, string | undefined>;
-    set({ romDirs });
-
-    const meta = (cfg.meta as Record<string, GameMeta>) || {};
-
-    // Repopulate the game library from the restored directories so the user
-    // sees their ROMs immediately on launch instead of an empty grid, and
-    // re-apply persisted play metadata (lastPlayed / playCount) by game id.
-    const restored: Game[] = [];
+    set((state) => ({
+      romDirs: { ...romDirs, ...state.romDirs },
+      meta: { ...(cfg.meta as UIState["meta"]), ...state.meta },
+    }));
     for (const [consoleId, dir] of dirs) {
       try {
-        const found = await bridge.scanRoms(consoleId, dir);
-        restored.push(
-          ...found.map<Game>((f) => ({
-            ...f,
-            console: consoleId,
-            lastPlayed: meta[f.id]?.lastPlayed,
-            playCount: meta[f.id]?.playCount,
-          }))
-        );
+        const files = await bridge.scanRoms(consoleId, dir);
+        set((state) => {
+          if (state.romDirs[consoleId] !== dir || state.games.some((g) => g.console === consoleId)) return state;
+          return { games: [...state.games, ...indexGames(consoleId, files, state.meta)] };
+        });
       } catch (e) {
         console.error("rescan failed for", consoleId, e);
+        set({ message: `Could not read the ${CONSOLE_BY_ID[consoleId].name} folder. Reconnect the drive and rescan.` });
       }
     }
-    if (restored.length) {
-      // Merge rather than replace: if the user added a folder while this
-      // background hydrate was still scanning, keep those games instead of
-      // clobbering them with the restored set (race-safe).
-      const restoredConsoles = new Set(dirs.map(([id]) => id));
-      set((s) => ({
-        games: [...s.games.filter((g) => !restoredConsoles.has(g.console)), ...restored],
-      }));
-    }
   },
-  markPlayed: (id) => {
-    const games = get().games.map((g) =>
-      g.id === id ? { ...g, lastPlayed: Date.now(), playCount: (g.playCount ?? 0) + 1 } : g
-    );
-    set({ games });
-    void persistConfig(get().romDirs, games);
+  launching: null,
+  message: null,
+  dismissMessage: () => set({ message: null }),
+  launch: async (game) => {
+    if (get().launching) return;
+    set({ launching: game.id, message: null });
+    try {
+      const result = await bridge.launch(game.console, game.path);
+      if (!result.ok) throw new Error(result.error || "Failed to start emulator");
+      updateMeta(game.id, { lastPlayed: Date.now(), playCount: (get().meta[game.id]?.playCount ?? 0) + 1 });
+    } catch (error) {
+      console.error("Launch failed", error);
+      const emulator = CONSOLE_BY_ID[game.console].emulator.name;
+      set({ message: `Could not start ${game.title}. Check ${emulator} in Settings and confirm the ROM is available.` });
+    } finally {
+      set({ launching: null });
+    }
   },
   controllerConnected: false,
   setControllerConnected: (b) => set({ controllerConnected: b }),
   view: "library",
-  setView: (v) => set({ view: v }),
+  setView: (v) => set({ view: v, search: "" }),
 }));

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { MotionConfig, motion } from "framer-motion";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
@@ -20,7 +20,11 @@ import { FocusRing, navigate, confirmFocus, clearFocus, useFocusStore } from "./
 const VIEW_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
 
 export default function App() {
-  const { selectedConsole, view, games, setControllerConnected, setSelectedConsole, setView, hydrate } = useStore();
+  const {
+    selectedConsole, view, games, setControllerConnected, setSelectedConsole, setView, hydrate,
+    search, setSearch, message, dismissMessage,
+  } = useStore();
+  const searching = !!search.trim();
   // ?skipboot bypasses the CM-OS boot sequence (dev / kiosk fast-path)
   const [booted, setBooted] = useState(
     () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("skipboot")
@@ -33,9 +37,10 @@ export default function App() {
 
   const goBack = useCallback(() => {
     clearFocus();
-    if (selectedConsole !== "all") setSelectedConsole("all");
+    if (searching) setSearch("");
     else if (view !== "library") setView("library");
-  }, [selectedConsole, view, setSelectedConsole, setView]);
+    else if (selectedConsole !== "all") setSelectedConsole("all");
+  }, [selectedConsole, view, setSelectedConsole, setView, searching, setSearch]);
 
   const cycleConsole = useCallback(
     (step: 1 | -1) => {
@@ -98,8 +103,12 @@ export default function App() {
         e.preventDefault();
         const dir = e.key.slice(5).toLowerCase() as "up" | "down" | "left" | "right";
         navigate(dir);
-      } else if (e.key === "Enter") {
-        confirmFocus();
+      } else if (e.key === "Enter" && useFocusStore.getState().spatial) {
+        e.preventDefault();
+        if (!e.repeat) confirmFocus();
+      } else if (e.key === "Tab") {
+        clearFocus();
+        useFocusStore.getState().setSpatial(false);
       }
     };
     window.addEventListener("keydown", handler);
@@ -121,7 +130,7 @@ export default function App() {
   // Fresh screen, fresh spotlight.
   useEffect(() => {
     clearFocus();
-  }, [view, selectedConsole]);
+  }, [view, selectedConsole, searching]);
 
   const counts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -129,7 +138,7 @@ export default function App() {
     return m;
   }, [games]);
 
-  const contentKey = view === "library" ? `library:${selectedConsole}` : view;
+  const contentKey = searching ? "games" : view === "library" ? `library:${selectedConsole}` : view;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -141,53 +150,58 @@ export default function App() {
             <Sidebar />
             <main className="flex-1 flex flex-col min-w-0">
               <Topbar />
+              {message && (
+                <div role="alert" className="flex items-center justify-between gap-4 mx-8 mt-4 px-4 py-3 bg-amber-400/10 border border-amber-400/25 text-amber-200 text-sm">
+                  <span className="break-all">{message}</span>
+                  <button data-focusable className="focus-ring px-2 py-1 underline" onClick={dismissMessage}>Dismiss</button>
+                </div>
+              )}
               <div className="flex-1 overflow-y-auto px-8 pt-6 pb-8 relative" id="main-scroll">
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={contentKey}
-                    initial={{ opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.28, ease: VIEW_EASE }}
-                  >
-                    {view === "settings" ? (
-                      <SettingsView />
-                    ) : view === "recent" ? (
-                      <RecentView />
-                    ) : selectedConsole === "all" ? (
-                      <>
-                        <Hero />
-                        <section>
-                          <div className="flex items-end justify-between mb-5">
-                            <div>
-                              <div className="font-mono text-[10px] tracking-[0.24em] text-white/40">
-                                CH·01 — SYSTEM INDEX
-                              </div>
-                              <h2
-                                className="font-display stretch-wide uppercase mt-1.5 leading-none"
-                                style={{ fontSize: 26, fontWeight: 380, letterSpacing: "0.01em" }}
-                              >
-                                Select hardware
-                              </h2>
+                <motion.div
+                  key={contentKey}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28, ease: VIEW_EASE }}
+                >
+                  {searching || view === "games" ? (
+                    <GameGrid />
+                  ) : view === "settings" ? (
+                    <SettingsView />
+                  ) : view === "recent" ? (
+                    <RecentView />
+                  ) : selectedConsole === "all" ? (
+                    <>
+                      <Hero />
+                      <section>
+                        <div className="flex items-end justify-between mb-5">
+                          <div>
+                            <div className="font-mono text-[10px] tracking-[0.24em] text-white/40">
+                              CH·01 — SYSTEM INDEX
                             </div>
-                            <div className="font-mono text-[10px] tracking-[0.14em] text-white/40 flex items-center gap-2">
-                              <span>{CONSOLES.length} SYSTEMS</span>
-                              <span className="text-white/20">·</span>
-                              <span className="text-white/30">LB / RB TO CYCLE</span>
-                            </div>
+                            <h2
+                              className="font-display stretch-wide uppercase mt-1.5 leading-none"
+                              style={{ fontSize: 26, fontWeight: 380, letterSpacing: "0.01em" }}
+                            >
+                              Select hardware
+                            </h2>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {CONSOLES.map((c, i) => (
-                              <ConsoleCard key={c.id} c={c} count={counts[c.id] || 0} index={i} />
-                            ))}
+                          <div className="font-mono text-[10px] tracking-[0.14em] text-white/40 flex items-center gap-2">
+                            <span>{CONSOLES.length} SYSTEMS</span>
+                            <span className="text-white/20">·</span>
+                            <span className="text-white/30">LB / RB TO CYCLE</span>
                           </div>
-                        </section>
-                      </>
-                    ) : (
-                      <GameGrid consoleId={selectedConsole as ConsoleId} />
-                    )}
-                  </motion.div>
-                </AnimatePresence>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                          {CONSOLES.map((c, i) => (
+                            <ConsoleCard key={c.id} c={c} count={counts[c.id] || 0} index={i} />
+                          ))}
+                        </div>
+                      </section>
+                    </>
+                  ) : (
+                    <GameGrid consoleId={selectedConsole as ConsoleId} />
+                  )}
+                </motion.div>
               </div>
               <ControllerBar />
             </main>

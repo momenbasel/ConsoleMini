@@ -1,22 +1,22 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Play, History } from "lucide-react";
-import { CONSOLE_BY_ID, CONSOLES } from "@/lib/emulators";
+import { CONSOLE_BY_ID } from "@/lib/emulators";
 import { useStore, type Game } from "@/lib/store";
-import { bridge } from "@/lib/ipc";
-import { Btn, Pill, GlowDot, paletteFromTitle, titleHash } from "@/lib/ui";
+import { playLabel } from "@/lib/library";
+import { Btn, Pill, GlowDot, paletteFromTitle } from "@/lib/ui";
 
 const EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
 
 export function RecentView() {
-  const { games, search, setSelectedConsole } = useStore();
+  const { games, setView } = useStore();
 
   const list = useMemo(() => {
     const filtered = games.filter(
-      (g) => g.lastPlayed != null && g.title.toLowerCase().includes(search.toLowerCase())
+      (g) => g.lastPlayed != null
     );
     return [...filtered].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0));
-  }, [games, search]);
+  }, [games]);
 
   if (list.length === 0) {
     return (
@@ -43,8 +43,8 @@ export function RecentView() {
             Indexed ROMs across all systems will show up here, most recent first.
           </p>
           <div className="mt-6 flex justify-center relative">
-            <Btn variant="primary" size="lg" onClick={() => setSelectedConsole(CONSOLES[0].id)}>
-              Open a system
+            <Btn variant="primary" size="lg" onClick={() => setView("games")}>
+              Browse games
             </Btn>
           </div>
         </motion.div>
@@ -85,25 +85,20 @@ function Header({ count }: { count?: number }) {
 }
 
 function RecentTile({ g, index }: { g: Game; index: number }) {
-  const [busy, setBusy] = useState(false);
+  const busy = useStore((state) => state.launching === g.id);
   const c = CONSOLE_BY_ID[g.console];
   const [a, b] = paletteFromTitle(g.title);
-  const pct = titleHash(g.title, 95, 3);
   return (
     <motion.button
-      onClick={async () => {
-        setBusy(true);
-        await bridge.launch(g.console, g.path);
-        useStore.getState().markPlayed(g.id);
-        setBusy(false);
-      }}
+      onClick={() => useStore.getState().launch(g)}
+      disabled={busy}
       data-focusable
       initial={{ opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.08 + Math.min(index, 11) * 0.04, duration: 0.4, ease: EASE }}
       whileHover={{ y: -4 }}
       whileTap={{ scale: 0.96 }}
-      className="group text-left flex flex-col gap-2 focus-ring"
+      className="group min-w-0 text-left flex flex-col gap-2 focus-ring"
     >
       <div
         className="relative overflow-hidden"
@@ -123,7 +118,7 @@ function RecentTile({ g, index }: { g: Game; index: number }) {
           style={{ background: "linear-gradient(180deg, transparent, rgba(0,0,0,0.75))" }}
         >
           <div className="font-mono text-[8.5px] tracking-[0.14em] text-white/70">
-            {pct}% · <span className="text-white">{busy ? "LAUNCHING…" : "▶ PLAY"}</span>
+            {playLabel(g)} · <span className="text-white">{busy ? "LAUNCHING…" : "▶ PLAY"}</span>
           </div>
         </div>
         <div className="absolute top-2 right-2">
@@ -154,7 +149,7 @@ function RecentTile({ g, index }: { g: Game; index: number }) {
           )}
         </AnimatePresence>
       </div>
-      <div>
+      <div className="w-full">
         <div className="text-[12.5px] font-medium truncate">{g.title}</div>
         <div className="font-mono text-[9px] text-white/40 tracking-[0.1em] mt-1">
           {g.console.toUpperCase()} · {c.emulator.name.toUpperCase()}

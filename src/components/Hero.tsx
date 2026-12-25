@@ -3,7 +3,7 @@ import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import { CONSOLE_BY_ID, CONSOLES } from "@/lib/emulators";
 import { useStore } from "@/lib/store";
 import { GlowDot, paletteFromTitle } from "@/lib/ui";
-import { bridge } from "@/lib/ipc";
+import { playLabel } from "@/lib/library";
 
 const EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
 
@@ -25,6 +25,7 @@ export function Hero() {
 
 function ResumeHero({ gameId }: { gameId: string }) {
   const game = useStore((s) => s.games.find((g) => g.id === gameId));
+  const busy = useStore((state) => state.launching === gameId);
   const ref = useRef<HTMLElement>(null);
   const mx = useMotionValue(0.5);
   const my = useMotionValue(0.5);
@@ -34,7 +35,6 @@ function ResumeHero({ gameId }: { gameId: string }) {
   if (!game) return null;
   const c = CONSOLE_BY_ID[game.console];
   const palette = paletteFromTitle(game.title);
-  const pct = Math.min(99, Math.max(3, (game.playCount ?? 0) * 12));
   const initials = game.title
     .split(/\s+/)
     .slice(0, 2)
@@ -64,7 +64,7 @@ function ResumeHero({ gameId }: { gameId: string }) {
       <div className="flex items-center justify-between font-mono text-[10px] tracking-[0.24em] text-white/45 mb-4">
         <span className="flex items-center gap-2.5">
           <GlowDot color={c.accent} pulse />
-          CH·RESUME — {c.shortName} · {c.vendor.toUpperCase()} · {c.year}
+          {game.lastPlayed ? "LAST PLAYED" : "FROM YOUR LIBRARY"} · {c.shortName} · {c.vendor.toUpperCase()} · {c.year}
         </span>
         <span className="text-white/30">{catalog} / {c.emulator.name.toUpperCase()}</span>
       </div>
@@ -79,42 +79,26 @@ function ResumeHero({ gameId }: { gameId: string }) {
             {game.title}
           </h1>
 
-          <div className="flex items-center gap-4 mt-6 max-w-[520px]">
-            <span className="font-mono text-[10px] tracking-[0.2em] text-white/45">PROGRESS</span>
-            <div className="flex-1 h-px relative" style={{ background: "rgba(255,255,255,0.12)" }}>
-              <motion.div
-                className="absolute left-0 top-0 h-px"
-                initial={{ width: 0 }}
-                animate={{ width: `${pct}%` }}
-                transition={{ duration: 0.9, ease: EASE, delay: 0.3 }}
-                style={{ background: c.accent, boxShadow: `0 0 10px ${c.accent}` }}
-              />
-              <motion.div
-                className="absolute w-[7px] h-[7px] -top-[3px]"
-                initial={{ left: 0 }}
-                animate={{ left: `${pct}%` }}
-                transition={{ duration: 0.9, ease: EASE, delay: 0.3 }}
-                style={{ background: c.accent, boxShadow: `0 0 12px ${c.accent}` }}
-              />
-            </div>
-            <span className="font-mono text-[11px] tabular-nums" style={{ color: c.accent }}>
-              {String(pct).padStart(2, "0")}%
-            </span>
+          <div className="flex items-center gap-4 mt-6 font-mono text-xs text-white/65">
+            <span className="tabular-nums" style={{ color: c.accent }}>{playLabel(game)}</span>
+            {game.lastPlayed != null && (
+              <span>Last played {new Date(game.lastPlayed).toLocaleDateString()}</span>
+            )}
           </div>
 
-          {/* prompt CTAs */}
-          <div className="flex items-center gap-3 mt-7">
+          <div className="flex flex-wrap items-center gap-3 mt-7">
             <PromptBtn
               accent={c.accent}
-              label="RESUME"
+              label={busy ? "STARTING…" : "PLAY"}
               primary
-              onClick={async () => {
-                await bridge.launch(game.console, game.path);
-                useStore.getState().markPlayed(game.id);
-              }}
+              onClick={() => useStore.getState().launch(game)}
             />
-            <PromptBtn accent={c.accent} label="SAVE STATES" />
-            <PromptBtn accent={c.accent} label="DETAILS" />
+            <PromptBtn
+              accent={c.accent}
+              label={game.favorite ? "UNFAVORITE" : "FAVORITE"}
+              onClick={() => useStore.getState().toggleFavorite(game.id)}
+            />
+            <PromptBtn accent={c.accent} label="ALL GAMES" onClick={() => useStore.getState().setView("games")} />
           </div>
         </div>
 
@@ -155,7 +139,7 @@ function ResumeHero({ gameId }: { gameId: string }) {
             </div>
           </motion.div>
           <div className="absolute -bottom-6 right-0 font-mono text-[9px] tracking-[0.2em] text-white/35">
-            SAVE {String((game.playCount ?? 1) % 9 || 1).padStart(2, "0")} · AUTO
+            {c.name.toUpperCase()}
           </div>
         </div>
       </div>

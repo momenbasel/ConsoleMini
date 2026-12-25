@@ -3,7 +3,7 @@ import { useStore } from "@/lib/store";
 import { KeyCap } from "@/lib/ui";
 
 export function Topbar({ right }: { right?: ReactNode }) {
-  const { search, setSearch, games } = useStore();
+  const { search, setSearch } = useStore();
   return (
     <div
       className="h-[52px] px-6 flex items-center gap-5 flex-shrink-0"
@@ -27,6 +27,7 @@ export function Topbar({ right }: { right?: ReactNode }) {
         </svg>
         <input
           id="global-search"
+          aria-label="Search games and systems"
           data-focusable
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -36,7 +37,7 @@ export function Topbar({ right }: { right?: ReactNode }) {
               setSearch("");
             }
           }}
-          placeholder="Search your library…"
+          placeholder="Search games and systems…"
           className="w-full h-[30px] rounded-[8px] pl-[31px] pr-11 text-[12.5px] text-white placeholder:text-white/30 focus-ring"
           style={{
             background: "rgba(255,255,255,0.035)",
@@ -60,6 +61,8 @@ export function Topbar({ right }: { right?: ReactNode }) {
               onClick={() => setSearch("")}
               className="w-[18px] h-[18px] rounded-full grid place-items-center text-white/50 hover:text-white hover:bg-white/10 text-[10px]"
               title="Clear"
+              aria-label="Clear search"
+              data-focusable
             >
               ✕
             </button>
@@ -71,11 +74,6 @@ export function Topbar({ right }: { right?: ReactNode }) {
       <div className="flex-1" />
       {right}
       <div className="hidden md:flex items-center gap-2.5 font-mono text-[9.5px] text-white/40 tracking-[0.13em] uppercase no-drag">
-        {search && (
-          <span className="text-white/55 normal-case tracking-normal">
-            {games.filter((g) => g.title.toLowerCase().includes(search.toLowerCase())).length} match
-          </span>
-        )}
         <KeyCap>F11</KeyCap>
         <span>fullscreen</span>
         <span className="text-white/20">·</span>

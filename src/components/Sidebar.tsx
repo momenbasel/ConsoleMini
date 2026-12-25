@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { LibraryBig, History, Settings2, Maximize2, Power } from "lucide-react";
+import { Gamepad2, LibraryBig, History, Settings2, Maximize2, Power } from "lucide-react";
 import { CONSOLES, type ConsoleId } from "@/lib/emulators";
 import { useStore } from "@/lib/store";
 import { bridge } from "@/lib/ipc";
@@ -8,7 +8,8 @@ import { GlowDot } from "@/lib/ui";
 const SPRING = { type: "spring", stiffness: 480, damping: 38 } as const;
 
 export function Sidebar() {
-  const { selectedConsole, setSelectedConsole, view, setView, controllerConnected, games } = useStore();
+  const { selectedConsole, setSelectedConsole, view: currentView, setView, controllerConnected, games, search } = useStore();
+  const view = search.trim() ? "games" : currentView;
 
   const recentCount = games.filter((g) => g.lastPlayed != null).length;
 
@@ -51,8 +52,15 @@ export function Sidebar() {
         <NavItem
           label="Library"
           active={view === "library"}
-          onClick={() => setView("library")}
+          onClick={() => { setSelectedConsole("all"); setView("library"); }}
           icon={<LibraryBig className="size-[15px]" />}
+        />
+        <NavItem
+          label="All games"
+          count={games.length}
+          active={view === "games"}
+          onClick={() => { setSelectedConsole("all"); setView("games"); }}
+          icon={<Gamepad2 className="size-[15px]" />}
         />
         <NavItem
           label="Recent"

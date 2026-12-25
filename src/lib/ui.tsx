@@ -173,10 +173,3 @@ export function rgbTriplet(hex: string): string {
   const n = parseInt(v, 16);
   return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 }
-
-/** tiny hash for deterministic demo numbers */
-export function titleHash(s: string, mod: number, base = 0): number {
-  let h = 7;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return (h % mod) + base;
-}

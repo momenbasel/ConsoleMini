@@ -3,9 +3,13 @@ import { useStore } from "@/lib/store";
 import { CONSOLE_BY_ID } from "@/lib/emulators";
 
 export function TitleBar() {
-  const { view, selectedConsole } = useStore();
+  const { view, selectedConsole, search } = useStore();
   const subtitle =
-    view === "settings"
+    search.trim()
+      ? "Search"
+      : view === "games"
+      ? "All games"
+      : view === "settings"
       ? "Settings"
       : view === "recent"
       ? "Recent"

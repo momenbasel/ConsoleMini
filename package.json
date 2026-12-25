@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build && tsc -p electron && cp electron/preload.cjs dist-electron/preload.cjs",
     "start": "electron .",
     "package": "npm run build && electron-builder --mac",
+    "test": "node --test tests/*.test.mjs",
     "lint": "eslint .",
     "setup:emulators": "bash scripts/install-emulators.sh"
   },

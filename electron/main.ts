@@ -94,11 +94,7 @@ ipcMain.handle("scanRoms", async (_e, consoleId: ConsoleId, dir: string) => {
         }
       }
     }
-    try {
-      await walk(dir);
-    } catch (e) {
-      console.error("scan failed", e);
-    }
+    await walk(dir);
     out.sort((a, b) => a.title.localeCompare(b.title));
     return out;
   })();
@@ -126,10 +122,10 @@ ipcMain.handle("launch", async (_e, consoleId: ConsoleId, romPath: string) => {
   try {
     const args = c.emulator.args ? c.emulator.args(romPath) : [romPath];
     const child = spawn(c.emulator.binary, args, { detached: true, stdio: "ignore" });
-    // spawn() does not throw synchronously for a missing binary - the failure
-    // arrives as an async "error" event. Without a handler it crashes the main
-    // process, so attach one before detaching.
-    child.on("error", (err) => console.error("emulator launch failed:", c.emulator.binary, err));
+    await new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("spawn", resolve);
+    });
     child.unref();
     return { ok: true };
   } catch (e: any) {

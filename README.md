@@ -57,6 +57,9 @@
 OpenEmu is great but does not cover modern PlayStation. RetroArch is powerful but the menu is rough on a TV. Pegasus is heavy on macOS. **ConsoleMini** is purpose-built for the **Mac mini → TV → controller** loop: a single controller-first big-picture UI that wraps every solid macOS emulator and gets out of the way.
 
 - One launcher, ten systems
+- Choose **All games** or press **⌘K** to find games across systems by title or system name. Combine words, like `gba orbit`. Press Escape to return.
+- Star games to save favorites locally. Filter by Favorites or Unplayed, switch between grid and list, and sort by recent launches, most played, name, or size.
+- History counts successful emulator starts. Game completion and saved progress stay with the emulator.
 - Controller-first navigation (HTML5 Gamepad API)
 - Apple Silicon native, codesigned, hardened-runtime
 - Kiosk mode: the Mac mini boots straight into the launcher
